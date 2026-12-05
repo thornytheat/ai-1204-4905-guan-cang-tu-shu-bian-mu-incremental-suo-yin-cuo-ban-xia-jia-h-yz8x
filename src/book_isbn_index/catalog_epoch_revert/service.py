@@ -123,3 +123,11 @@ class CatalogEpochRevertService:
 
     def list_epochs(self) -> list[CatalogEpochRecord]:
         return self._controller.list_epochs()
+
+    def list_activation_events(self) -> list[dict[str, Any]]:
+        return self._controller.list_activation_events()
+
+    def resolve_active_epoch_as_of(
+        self, as_of_iso: str
+    ) -> tuple[CatalogEpochRecord | None, dict[str, Any] | None]:
+        return self._controller.resolve_active_epoch_as_of(as_of_iso)

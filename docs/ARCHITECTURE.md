@@ -15,6 +15,7 @@
 | `书目世代原子回滚` | 校验阶段 DAG 无环性、执行配置/水位缓存失效与世代指针回滚 | `src/book_isbn_index/catalog_epoch_revert/epoch_controller.py` `src/book_isbn_index/catalog_epoch_revert/contracts.py` `src/book_isbn_index/catalog_epoch_revert/service.py` | `tests/test_catalog_epoch_revert.py` |
 | `混合书目检索排序` | 执行 BM25 + INT8 向量 RRF/IPS 检索、屏蔽下架书目并计算安全指标 | `src/book_isbn_index/bibliographic_searcher/rrf_ranker.py` `src/book_isbn_index/bibliographic_searcher/contracts.py` `src/book_isbn_index/bibliographic_searcher/service.py` | `tests/test_bibliographic_searcher.py` |
 | `馆藏发布核验台账` | 对账倒排/量化/下架总数守恒，持久化 WAL 台账并原子导出 JSON 清单 | `src/book_isbn_index/library_release_log/audit_reconciler.py` `src/book_isbn_index/library_release_log/contracts.py` `src/book_isbn_index/library_release_log/service.py` | `tests/test_library_release_log.py` |
+| `馆藏时点复核回放` | 按事件时间回放历史可检索书目与生效下架、裁定迟到补录边界并产出幂等复核回执 | `src/book_isbn_index/point_in_time_replay/replay_engine.py` `src/book_isbn_index/point_in_time_replay/contracts.py` `src/book_isbn_index/point_in_time_replay/service.py` | `tests/test_point_in_time_replay.py` |
 
 ## 关键工程约束与不变量
 
@@ -28,3 +29,6 @@
 | INV-06 | 书名/作者含 Emoji、全角拉丁、`ﬁ` 连字、带圈序号与组合重音：按基础字符与组合音标聚类后逐簇映射至原始 `[start, end)` 区间，确保 `raw[start:end] == surface` | `src/book_isbn_index/marc_delta_parser/marc_tokenizer.py:195` | `tests/test_marc_delta_parser.py::TestMarcDeltaParser::test_mixed_unicode_nfkc_offset_preservation` |
 | INV-07 | BM25 与向量余弦分数尺度差异大，且头部热书存在历史曝光偏置：使用尺度不变 RRF 秩融合并叠加基于历史曝光位的 IPS 逆倾向纠偏权重 | `src/book_isbn_index/bibliographic_searcher/rrf_ranker.py:75` | `tests/test_bibliographic_searcher.py::TestBibliographicSearcher::test_rrf_scale_invariance_under_bm25_scaling` |
 | INV-08 | 阶段依赖图出现环或修改上游分词/BM25/下架水位后复用旧缓存：DFS 检测阶段依赖环并返回环路径；缓存键绑定代码版本、配置哈希、上游摘要与下架水位 | `src/book_isbn_index/catalog_epoch_revert/epoch_controller.py:83` | `tests/test_catalog_epoch_revert.py::TestCatalogEpochRevert::test_upstream_config_change_invalidates_stage_cache` |
+| INV-09 | 复核时点之后才发布的批次不得出现在历史回放：以只追加 `epoch_activation_events` 中 `occurred_at <= as_of` 的最后激活事件解析当时世代；回滚写入 `REVERT` 事件使该时点自动还原为旧版 | `src/book_isbn_index/point_in_time_replay/service.py` | `tests/test_point_in_time_replay.py::TestPointInTimeReplay::test_replay_after_rollback_restores_previously_effective_generation` |
+| INV-10 | 迟到补录下架单指向当时在馆版本：录入水位高于快照帽的指令不进入历史下架集合，仅生成 `NOT_APPLIED_TO_HISTORICAL_SNAPSHOT` 附注，避免用今天名单改写读者当时所见 | `src/book_isbn_index/point_in_time_replay/replay_engine.py` | `tests/test_point_in_time_replay.py::TestPointInTimeReplay::test_late_supplementary_withdrawal_is_advisory_only_and_does_not_rewrite_history` |
+| INV-11 | 同一时点重跑回放须一致且不改下架水位：`replay_id` 内容寻址主键 + 快照 SHA-256 摘要，重跑仅累加 `rerun_count` 并在摘要变化时标记漂移；复核全程只读 | `src/book_isbn_index/point_in_time_replay/replay_engine.py` | `tests/test_point_in_time_replay.py::TestPointInTimeReplay::test_same_point_in_time_rerun_is_idempotent_and_keeps_watermark` |

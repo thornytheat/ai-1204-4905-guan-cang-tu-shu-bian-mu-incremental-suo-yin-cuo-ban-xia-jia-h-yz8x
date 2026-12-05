@@ -11,6 +11,7 @@
 - `catalog_epoch_revert` -> `core/marc_store_db.py`, `isbn_inverted_packer.contracts`, `subject_quant_shard.contracts`, `withdrawal_fence.service`
 - `bibliographic_searcher` -> `marc_delta_parser`, `isbn_inverted_packer.contracts`, `subject_quant_shard`, `withdrawal_fence.service`
 - `library_release_log` -> `core/marc_store_db.py`, `isbn_inverted_packer.contracts`, `subject_quant_shard.contracts`, `withdrawal_fence.contracts`, `catalog_epoch_revert.contracts`
+- `point_in_time_replay` -> `core/marc_store_db.py`, `catalog_epoch_revert.service`, `withdrawal_fence.service`, `isbn_inverted_packer.service`, `subject_quant_shard.service`, `withdrawal_fence.contracts`, `isbn_inverted_packer.contracts`
 
 ## 2. 核心数据结构与数学规格
 
@@ -44,6 +45,15 @@
 - **IPS 曝光纠偏**：按历史曝光位 $p \ge 1$ 计算倾向度 $\pi(p) = \max(\pi_{\min}, p^{-\gamma})$，逆倾向权重 $w_{\text{ips}} = 1 / \pi(p)$，最终得分 $\text{RRF}(d) \cdot (1 + \alpha \ln(1 + \max(0, w_{\text{ips}} - 1)))$。
 - **空集语义**：检索零命中返回 `EMPTY_HIT_SET`；评估模块将 `EMPTY_HIT_SET`、`NO_RELEVANT_GROUND_TRUTH`、`EMPTY_HIT_AND_EMPTY_TRUTH` 与 `OK` 显式区分，宏平均仅对 `relevant_count > 0` 的查询求均值，零有效查询时安全归零。
 
+### 2.7 馆藏时点复核与迟到补录边界 (`point_in_time_replay`)
+- **双时间轴语义**：复核区分事件时间与生效时间。世代的可见性由只追加事件表 `epoch_activation_events` 中 `occurred_at <= as_of` 的最后一条激活事件决定；下架栅栏的可见性同时要求 ① 录入水位 `watermark_seq <= 快照水位帽`（事件时间），② 半开生效窗 `[effective_from, effective_until)` 覆盖 `as_of`（生效时间）。
+- **快照水位帽**：$\text{cap}(t)=\max\{w_k \mid \text{created\_at}_k \le t\}$，由 `withdrawal_fences` 的单调追加 `watermark_seq` 直接导出；任何高于帽的指令在时点 $t$ 尚不存在，禁止进入历史下架集合。
+- **世代激活事件**：每次发布写入 `action='PUBLISH'`、每次回滚写入 `action='REVERT'` 的不可变事件。回滚后再复核回滚之后的时点，解析到的激活世代自动还原为重新生效的旧版；回滚之前的时点仍解析到当时的世代，历史不被改写。
+- **迟到补录下架的适用边界（系统裁定）**：若补录下架单的**录入时刻晚于复核时点**（`watermark_seq > cap(t)`），即使其生效窗覆盖 $t$ 且指向当时在馆版本，也**不得应用**于历史可检索集合——按当时实际检索回放会漏掉后来确认的错版，而按今天名单重算会改写读者当时所见。系统将其降级为 `late_withdrawal_advisories` 附注：保留单号、ISBN、生效窗、录入水位与 `window_covered_as_of`/`was_in_catalog_at_as_of` 标记，`applicability` 统一为 `NOT_APPLIED_TO_HISTORICAL_SNAPSHOT`。历史快照不可变，纠错只披露、不回溯改写。
+- **内容寻址复核回执**：快照摘要 $\text{digest}=\text{SHA256}(\text{canonical}(as\_of, active\_epoch, cap, \text{sorted(searchable)}, \text{sorted(withdrawn)}, \text{sorted(late order ids)}))$，对 ISBN 排序保证与遍历顺序无关。
+- **幂等台账**：`replay_id = "replay-" + SHA256(canonical(as_of, scope_flags))[:24]` 作为主键；同一时点重跑命中唯一台账行，仅累加 `rerun_count`，当摘要变化时置 `drift_detected=1`。复核为只读操作，不发布世代、不提交/撤回栅栏、不推进下架水位（不变式 `replay_is_read_only_watermark_preserved`）。
+- **守恒不变式**：`searchable ∩ withdrawn = ∅` 且 `|searchable| + |withdrawn| == catalog_total`；倒排段与 INT8 量化段 ISBN 集合完全一致（`inverted_quant_isbn_parity`）；所有可见栅栏满足 `watermark_seq <= cap`。
+
 ## 3. SQLite WAL 持久化与退化原因码表
 
 | 状态/原因码 | 所属模块 | 含义 |
@@ -57,3 +67,6 @@
 | `EPOCH_REVERTED` | M5 | 激活世代指针已原子回退至目标历史世代 |
 | `EMPTY_HIT_SET` / `NO_RELEVANT_GROUND_TRUTH` | M6 | 无命中或缺少正例真值，安全返回零分且不抛出除零异常 |
 | `RECONCILED_OK` / `INVARIANT_MISMATCH` | M7 | 跨模块数量守恒与世代对齐核验结论 |
+| `REPLAY_RECONCILED_OK` / `REPLAY_INVARIANT_MISMATCH` | M8 | 时点复核快照通过/未通过守恒与水位只读不变式 |
+| `NO_EPOCH_VISIBLE_AT_AS_OF` | M8 | 复核时点早于任何世代激活事件，无可回放书目 |
+| `NOT_APPLIED_TO_HISTORICAL_SNAPSHOT` | M8 | 迟到补录下架单仅作附注披露，不回溯改写历史可检索集合 |

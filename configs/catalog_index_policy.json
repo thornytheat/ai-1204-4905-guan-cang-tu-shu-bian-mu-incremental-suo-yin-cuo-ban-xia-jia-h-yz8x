@@ -41,5 +41,11 @@
     "ips_gamma": 0.65,
     "ips_min_propensity": 0.08,
     "default_top_k": 10
+  },
+  "point_in_time_replay": {
+    "late_withdrawal_policy": "advisory_only_never_rewrite_history",
+    "idempotent_ledger": true,
+    "read_only_watermark": true,
+    "snapshot_digest_algo": "sha256"
   }
 }

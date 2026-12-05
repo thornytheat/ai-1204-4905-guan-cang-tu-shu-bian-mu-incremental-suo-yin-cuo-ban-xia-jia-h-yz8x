@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
 
 
 SCHEMA_DDL = """
@@ -83,6 +83,42 @@ CREATE TABLE IF NOT EXISTS release_ledger_entries (
     details_json TEXT NOT NULL,
     recorded_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS epoch_activation_events (
+    event_seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    epoch_id TEXT NOT NULL,
+    action TEXT NOT NULL,
+    previous_epoch TEXT,
+    reason TEXT NOT NULL,
+    withdrawal_watermark INTEGER NOT NULL,
+    occurred_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_activation_occurred
+    ON epoch_activation_events (occurred_at, event_seq);
+
+CREATE TABLE IF NOT EXISTS point_in_time_replay_ledger (
+    replay_id TEXT PRIMARY KEY,
+    as_of TEXT NOT NULL,
+    scope TEXT NOT NULL,
+    active_epoch_id TEXT NOT NULL,
+    snapshot_watermark INTEGER NOT NULL,
+    live_watermark_at_run INTEGER NOT NULL,
+    catalog_total INTEGER NOT NULL,
+    searchable_count INTEGER NOT NULL,
+    withdrawn_in_catalog_count INTEGER NOT NULL,
+    late_advisory_count INTEGER NOT NULL,
+    snapshot_digest TEXT NOT NULL,
+    rerun_count INTEGER NOT NULL DEFAULT 1,
+    drift_detected INTEGER NOT NULL DEFAULT 0,
+    status_code TEXT NOT NULL,
+    details_json TEXT NOT NULL,
+    first_recorded_at TEXT NOT NULL,
+    last_recorded_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_replay_as_of
+    ON point_in_time_replay_ledger (as_of, scope)
 """
 
 
@@ -129,6 +165,12 @@ DEFAULT_POLICY: dict[str, Any] = {
         "ips_gamma": 0.65,
         "ips_min_propensity": 0.08,
         "default_top_k": 10,
+    },
+    "point_in_time_replay": {
+        "late_withdrawal_policy": "advisory_only_never_rewrite_history",
+        "idempotent_ledger": True,
+        "read_only_watermark": True,
+        "snapshot_digest_algo": "sha256",
     },
 }
 
@@ -205,10 +247,19 @@ def write_json_atomic(target_path: Path, payload: dict[str, Any]) -> Path:
 class MarcStoreDatabase:
     """Thread-safe SQLite WAL repository backing withdrawal fences, epochs, and release ledgers."""
 
-    def __init__(self, db_path: str | Path) -> None:
+    def __init__(
+        self,
+        db_path: str | Path,
+        clock: Callable[[], str] | None = None,
+    ) -> None:
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._clock = clock or utc_now_iso
         self._init_schema()
+
+    def now(self) -> str:
+        """Return the current (or injected) canonical UTC timestamp used for append-only events."""
+        return self._clock()
 
     def connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(str(self.db_path), timeout=10.0, isolation_level=None)

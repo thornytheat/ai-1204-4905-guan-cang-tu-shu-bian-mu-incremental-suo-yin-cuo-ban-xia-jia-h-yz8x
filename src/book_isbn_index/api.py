@@ -25,6 +25,8 @@ ROUTE_TABLE: list[dict[str, str]] = [
     {"method": "POST", "path": "/api/v1/withdrawals/revoke", "summary": "Revoke an existing withdrawal fence order"},
     {"method": "POST", "path": "/api/v1/epochs/revert", "summary": "Atomically revert active generation pointer"},
     {"method": "POST", "path": "/api/v1/search", "summary": "Hybrid BM25 + INT8 subject-vector RRF search"},
+    {"method": "POST", "path": "/api/v1/replay", "summary": "Point-in-time review replay of searchable catalog and effective withdrawals"},
+    {"method": "GET", "path": "/api/v1/replay/ledger", "summary": "Inspect idempotent point-in-time replay ledger"},
     {"method": "GET", "path": "/api/v1/ledger", "summary": "Inspect release reconciliation audit ledger"},
     {"method": "POST", "path": "/api/v1/demo", "summary": "Execute end-to-end demo scenario"},
     {"method": "POST", "path": "/api/v1/degraded", "summary": "Execute degraded/misprint boundary scenario"},
@@ -139,6 +141,31 @@ def dispatch(
     if verb == "GET" and route == "/api/v1/ledger":
         limit = int(query_params.get("limit", ["20"])[0])
         entries = [entry.to_dict() for entry in rt.ledger.recent_entries(limit=limit)]
+        return HTTPStatus.OK, {"entry_count": len(entries), "entries": entries}
+
+    if verb == "POST" and route == "/api/v1/replay":
+        as_of = str(body.get("as_of") or "").strip()
+        if not as_of:
+            return HTTPStatus.BAD_REQUEST, {"error": "Missing required field 'as_of' (UTC ISO-8601 instant)"}
+        try:
+            result = rt.replay_point_in_time(
+                as_of=as_of,
+                include_searchable=bool(body.get("include_searchable", True)),
+                include_withdrawn=bool(body.get("include_withdrawn", True)),
+                include_late_advisories=bool(body.get("include_late_advisories", True)),
+                operator=str(body.get("operator") or "api-reviewer"),
+                notes=str(body.get("notes") or ""),
+                record_ledger=bool(body.get("record_ledger", True)),
+            )
+        except ValueError as exc:
+            return HTTPStatus.BAD_REQUEST, {"error": str(exc)}
+        if result["status_code"] == "NO_EPOCH_VISIBLE_AT_AS_OF":
+            return HTTPStatus.NOT_FOUND, result
+        return HTTPStatus.OK, result
+
+    if verb == "GET" and route == "/api/v1/replay/ledger":
+        limit = int(query_params.get("limit", ["20"])[0])
+        entries = rt.replay.list_replay_entries(limit=limit)
         return HTTPStatus.OK, {"entry_count": len(entries), "entries": entries}
 
     if verb == "POST" and route == "/api/v1/demo":

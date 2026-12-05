@@ -16,7 +16,7 @@ from book_isbn_index.catalog_epoch_revert.contracts import (
 from book_isbn_index.core.marc_store_db import (
     MarcStoreDatabase,
     canonical_json_digest,
-    utc_now_iso,
+    normalize_utc_timestamp,
 )
 from book_isbn_index.isbn_inverted_packer.contracts import InvertedSegment
 from book_isbn_index.subject_quant_shard.contracts import SubjectQuantShard
@@ -221,7 +221,7 @@ class CatalogEpochController:
             stage_keys[stage] = key
             running_digest = key
 
-        now_iso = utc_now_iso()
+        now_iso = self.db.now()
         with self.db.transaction() as conn:
             prev_row = conn.execute(
                 "SELECT epoch_id FROM catalog_epochs WHERE is_active = 1"
@@ -254,6 +254,12 @@ class CatalogEpochController:
                     "VALUES (?, ?, ?, ?, ?)",
                     (stage, key, epoch_id, bundle_digest, now_iso),
                 )
+            conn.execute(
+                "INSERT INTO epoch_activation_events "
+                "(epoch_id, action, previous_epoch, reason, withdrawal_watermark, occurred_at) "
+                "VALUES (?, 'PUBLISH', ?, ?, ?, ?)",
+                (epoch_id, prev_active, f"publish batch {batch_id}", withdrawal_watermark, now_iso),
+            )
             inserted = conn.execute(
                 "SELECT * FROM catalog_epochs WHERE epoch_id = ?",
                 (epoch_id,),
@@ -322,6 +328,14 @@ class CatalogEpochController:
                 "UPDATE catalog_epochs SET is_active = 1, status = 'PUBLISHED' WHERE epoch_id = ?",
                 (target_epoch_id,),
             )
+            now_iso = self.db.now()
+            conn.execute(
+                "INSERT INTO epoch_activation_events "
+                "(epoch_id, action, previous_epoch, reason, withdrawal_watermark, occurred_at) "
+                "VALUES (?, 'REVERT', ?, ?, (SELECT seq_value FROM watermark_counters "
+                " WHERE counter_name = 'withdrawal'), ?)",
+                (target_epoch_id, from_epoch, reason, now_iso),
+            )
             activated = conn.execute(
                 "SELECT * FROM catalog_epochs WHERE epoch_id = ?",
                 (target_epoch_id,),
@@ -363,5 +377,62 @@ class CatalogEpochController:
         try:
             rows = conn.execute("SELECT * FROM catalog_epochs ORDER BY rowid ASC").fetchall()
             return [_row_to_epoch_record(r) for r in rows]
+        finally:
+            conn.close()
+
+    def list_activation_events(self) -> list[dict[str, Any]]:
+        """Return the append-only epoch activation timeline (publishes and rollbacks)."""
+        conn = self.db.connect()
+        try:
+            rows = conn.execute(
+                "SELECT * FROM epoch_activation_events ORDER BY event_seq ASC"
+            ).fetchall()
+            return [
+                {
+                    "event_seq": int(r["event_seq"]),
+                    "epoch_id": str(r["epoch_id"]),
+                    "action": str(r["action"]),
+                    "previous_epoch": str(r["previous_epoch"]) if r["previous_epoch"] is not None else None,
+                    "reason": str(r["reason"]),
+                    "withdrawal_watermark": int(r["withdrawal_watermark"]),
+                    "occurred_at": str(r["occurred_at"]),
+                }
+                for r in rows
+            ]
+        finally:
+            conn.close()
+
+    def resolve_active_epoch_as_of(self, as_of_iso: str) -> tuple[CatalogEpochRecord | None, dict[str, Any] | None]:
+        """Resolve the catalog generation that was active at as_of_iso via the append-only event log.
+
+        The active epoch is the target of the last activation event whose occurred_at <= as_of.
+        Rollbacks therefore restore the previously effective generation automatically.
+        """
+        target_ts = normalize_utc_timestamp(as_of_iso)
+        conn = self.db.connect()
+        try:
+            event = conn.execute(
+                "SELECT * FROM epoch_activation_events "
+                "WHERE occurred_at <= ? ORDER BY event_seq DESC LIMIT 1",
+                (target_ts,),
+            ).fetchone()
+            if event is None:
+                return None, None
+            event_dict = {
+                "event_seq": int(event["event_seq"]),
+                "epoch_id": str(event["epoch_id"]),
+                "action": str(event["action"]),
+                "previous_epoch": str(event["previous_epoch"]) if event["previous_epoch"] is not None else None,
+                "reason": str(event["reason"]),
+                "withdrawal_watermark": int(event["withdrawal_watermark"]),
+                "occurred_at": str(event["occurred_at"]),
+            }
+            row = conn.execute(
+                "SELECT * FROM catalog_epochs WHERE epoch_id = ?",
+                (event_dict["epoch_id"],),
+            ).fetchone()
+            if row is None:
+                return None, event_dict
+            return _row_to_epoch_record(row), event_dict
         finally:
             conn.close()

@@ -22,9 +22,19 @@ class TestBookIndexE2E(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         root = Path(self._tmp.name)
+
+        class _FixedClock:
+            def __init__(self) -> None:
+                self.value = "2026-01-20T00:00:00Z"
+
+            def __call__(self) -> str:
+                return self.value
+
+        self.clock = _FixedClock()
         self.runtime = BookCatalogRuntime(
             db_path=root / "e2e.sqlite3",
             manifest_dir=root / "manifests",
+            clock=self.clock,
         )
 
     def tearDown(self) -> None:
@@ -142,6 +152,56 @@ class TestBookIndexE2E(unittest.TestCase):
 
         st_nf, _ = dispatch("POST", "/api/v1/epochs/revert", {"target_epoch": "epoch-missing"}, runtime=self.runtime)
         self.assertEqual(st_nf, 404)
+
+    def test_replay_endpoint_replays_history_and_ledger_is_idempotent(self) -> None:
+        base = json.loads((SAMPLE_DIR / "baseline_marc_catalog.json").read_text(encoding="utf-8"))
+        inc = json.loads((SAMPLE_DIR / "incremental_catalog_batch.json").read_text(encoding="utf-8"))
+        self.clock.value = "2026-02-01T00:00:00Z"
+        self.runtime.publish_batch(base, epoch_id="epoch-0001", as_of="2026-02-15T00:00:00Z")
+        self.clock.value = "2026-03-02T00:00:00Z"
+        self.runtime.publish_batch(inc, epoch_id="epoch-0002", as_of="2026-03-05T00:00:00Z")
+
+        # Route table advertises the replay endpoints.
+        st_r, body_r = dispatch("GET", "/routes", runtime=self.runtime)
+        paths = {item["path"] for item in body_r["routes"]}
+        self.assertIn("/api/v1/replay", paths)
+        self.assertIn("/api/v1/replay/ledger", paths)
+
+        # Replay at an instant before epoch-0002 existed -> only the 6-book baseline is visible.
+        st1, replay1 = dispatch(
+            "POST", "/api/v1/replay", {"as_of": "2026-02-20T00:00:00Z"}, runtime=self.runtime
+        )
+        self.assertEqual(st1, 200)
+        self.assertEqual(replay1["epoch_resolution"]["epoch_id"], "epoch-0001")
+        self.assertEqual(replay1["catalog_total"], 6)
+        self.assertNotIn("9787121316623", replay1["searchable_isbns"])
+        self.assertTrue(replay1["watermark_unchanged_by_replay"])
+        replay_id = replay1["replay_id"]
+
+        # Same instant re-run is idempotent.
+        st2, replay2 = dispatch(
+            "POST", "/api/v1/replay", {"as_of": "2026-02-20T00:00:00Z"}, runtime=self.runtime
+        )
+        self.assertEqual(st2, 200)
+        self.assertEqual(replay2["replay_id"], replay_id)
+        self.assertTrue(replay2["rerun_of_existing"])
+        self.assertEqual(replay2["snapshot_digest"], replay1["snapshot_digest"])
+        self.assertFalse(replay2["drift_detected"])
+
+        st_l, ledger = dispatch("GET", "/api/v1/replay/ledger", runtime=self.runtime)
+        self.assertEqual(st_l, 200)
+        self.assertEqual(ledger["entry_count"], 1)
+        self.assertEqual(ledger["entries"][0]["replay_id"], replay_id)
+
+        # Missing as_of -> 400; pre-epoch instant -> 404.
+        st_bad, bad = dispatch("POST", "/api/v1/replay", {}, runtime=self.runtime)
+        self.assertEqual(st_bad, 400)
+        self.assertIn("as_of", bad["error"])
+        st_nf, nf = dispatch(
+            "POST", "/api/v1/replay", {"as_of": "2020-01-01T00:00:00Z"}, runtime=self.runtime
+        )
+        self.assertEqual(st_nf, 404)
+        self.assertEqual(nf["status_code"], "NO_EPOCH_VISIBLE_AT_AS_OF")
 
     def test_live_threading_http_server_healthz_and_search(self) -> None:
         server = make_http_server("127.0.0.1", 0, self.runtime)

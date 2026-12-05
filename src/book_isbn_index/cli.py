@@ -8,7 +8,7 @@ import os
 import sys
 import tempfile
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Callable, Mapping, Sequence
 
 from book_isbn_index.bibliographic_searcher.contracts import BibliographicQuery, SearchConfig
 from book_isbn_index.bibliographic_searcher.service import BibliographicSearcherService
@@ -23,6 +23,8 @@ from book_isbn_index.isbn_inverted_packer.service import IsbnInvertedPackerServi
 from book_isbn_index.library_release_log.service import LibraryReleaseLogService
 from book_isbn_index.marc_delta_parser.contracts import MarcParseOptions
 from book_isbn_index.marc_delta_parser.service import MarcDeltaParserService
+from book_isbn_index.point_in_time_replay.contracts import ReplayScope
+from book_isbn_index.point_in_time_replay.service import PointInTimeReplayService
 from book_isbn_index.subject_quant_shard.contracts import QuantShardConfig, SubjectQuantShard
 from book_isbn_index.subject_quant_shard.service import SubjectQuantShardService
 from book_isbn_index.withdrawal_fence.service import WithdrawalFenceService
@@ -40,9 +42,10 @@ class BookCatalogRuntime:
         db_path: str | Path,
         manifest_dir: str | Path,
         policy_path: str | Path | None = None,
+        clock: Callable[[], str] | None = None,
     ) -> None:
         self.policy = load_policy_config(policy_path)
-        self.db = MarcStoreDatabase(db_path)
+        self.db = MarcStoreDatabase(db_path, clock=clock)
         self.manifest_dir = Path(manifest_dir)
 
         tok_cfg = self.policy["tokenizer"]
@@ -96,6 +99,13 @@ class BookCatalogRuntime:
             withdrawal_service=self.fences,
         )
         self.ledger = LibraryReleaseLogService(self.db, self.manifest_dir)
+        self.replay = PointInTimeReplayService(
+            db=self.db,
+            epoch_service=self.epochs,
+            fence_service=self.fences,
+            packer=self.packer,
+            quantizer=self.quantizer,
+        )
 
     def _load_active_segments(self) -> tuple[Any, InvertedSegment | None, SubjectQuantShard | None]:
         epoch, bundle = self.epochs.active_bundle()
@@ -283,6 +293,28 @@ class BookCatalogRuntime:
         resp = self.searcher.search(query=query, inverted_segment=inv_seg, quant_shard=q_shard)
         return resp.to_dict()
 
+    def replay_point_in_time(
+        self,
+        as_of: str,
+        include_searchable: bool = True,
+        include_withdrawn: bool = True,
+        include_late_advisories: bool = True,
+        operator: str = "point-in-time-reviewer",
+        notes: str = "",
+        record_ledger: bool = True,
+    ) -> dict[str, Any]:
+        """Replay the searchable catalog and effective withdrawal list exactly as of an instant."""
+        scope = ReplayScope(
+            as_of=as_of,
+            include_searchable=include_searchable,
+            include_withdrawn=include_withdrawn,
+            include_late_advisories=include_late_advisories,
+            operator=operator,
+            notes=notes,
+        )
+        receipt = self.replay.replay_as_of(as_of=as_of, scope=scope, record_ledger=record_ledger)
+        return receipt.to_dict()
+
     def run_demo_scenario(self, sample_dir: Path | None = None) -> dict[str, Any]:
         sdir = sample_dir or _default_sample_dir()
         baseline = json.loads((sdir / "baseline_marc_catalog.json").read_text(encoding="utf-8"))
@@ -410,6 +442,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     p_srch.add_argument("--top-k", type=int, default=5)
     p_srch.add_argument("--as-of", default="2026-03-15T10:00:00Z")
 
+    p_replay = sub.add_parser("replay", help="Point-in-time review replay of searchable catalog and withdrawals")
+    p_replay.add_argument("--as-of", required=True, help="UTC replay instant (ISO-8601)")
+    p_replay.add_argument("--operator", default="cli-reviewer")
+    p_replay.add_argument("--notes", default="")
+    p_replay.add_argument("--no-items", action="store_true", help="Omit full item lists from the receipt")
+    p_replay.add_argument("--no-late-advisories", action="store_true")
+
     args = parser.parse_args(argv)
     if args.db_path or args.manifest_dir:
         base_db = Path(args.db_path) if args.db_path else Path("./data/book_isbn_index.sqlite3")
@@ -448,6 +487,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             subject_vector=vec,
             top_k=args.top_k,
             as_of=args.as_of,
+        )
+    elif args.command == "replay":
+        include_items = not args.no_items
+        result = runtime.replay_point_in_time(
+            as_of=args.as_of,
+            include_searchable=include_items,
+            include_withdrawn=include_items,
+            include_late_advisories=not args.no_late_advisories,
+            operator=args.operator,
+            notes=args.notes,
         )
     else:
         result = {"error": f"Unknown command {args.command}"}

@@ -7,7 +7,6 @@ import sqlite3
 from book_isbn_index.core.marc_store_db import (
     MarcStoreDatabase,
     normalize_utc_timestamp,
-    utc_now_iso,
 )
 from book_isbn_index.withdrawal_fence.contracts import (
     FenceCommitDecision,
@@ -193,7 +192,7 @@ class WithdrawalFenceEngine:
 
             next_version = current_version + 1
             next_wm = current_wm + 1
-            now_iso = utc_now_iso()
+            now_iso = self.db.now()
             conn.execute(
                 "UPDATE watermark_counters SET seq_value = ? WHERE counter_name = 'withdrawal'",
                 (next_wm,),
@@ -280,7 +279,7 @@ class WithdrawalFenceEngine:
                 )
             next_version = current_version + 1
             next_wm = current_wm + 1
-            now_iso = utc_now_iso()
+            now_iso = self.db.now()
             conn.execute(
                 "UPDATE watermark_counters SET seq_value = ? WHERE counter_name = 'withdrawal'",
                 (next_wm,),
@@ -333,6 +332,47 @@ class WithdrawalFenceEngine:
                 if is_timestamp_in_half_open_window(target_ts, rec.effective_from, rec.effective_until):
                     matched.append(rec)
             return matched
+        finally:
+            conn.close()
+
+    def watermark_ingested_by(self, as_of_iso: str) -> int:
+        """Highest fence ingestion watermark whose record was created at or before as_of_iso.
+
+        Because watermark_seq is append-only and monotonic, this is the authoritative cap on which
+        withdrawal orders could have existed in the system at the replay point-in-time.
+        """
+        target_ts = normalize_utc_timestamp(as_of_iso)
+        conn = self.db.connect()
+        try:
+            row = conn.execute(
+                "SELECT COALESCE(MAX(watermark_seq), 0) AS cap FROM withdrawal_fences "
+                "WHERE created_at <= ?",
+                (target_ts,),
+            ).fetchone()
+            return int(row["cap"]) if row is not None else 0
+        finally:
+            conn.close()
+
+    def fences_ingested_after_watermark(
+        self,
+        watermark_cap: int,
+        isbn13_filter: set[str] | None = None,
+    ) -> list[WithdrawalFenceRecord]:
+        """Return fences whose ingestion watermark is strictly above cap (late-arriving orders).
+
+        These orders did not exist in the system at the replay point-in-time and therefore must
+        never alter the historical searchable set, even when their effective window covers it.
+        """
+        conn = self.db.connect()
+        try:
+            rows = conn.execute(
+                "SELECT * FROM withdrawal_fences WHERE watermark_seq > ? ORDER BY fence_seq",
+                (watermark_cap,),
+            ).fetchall()
+            records = [_row_to_fence_record(row) for row in rows]
+            if isbn13_filter is not None:
+                records = [rec for rec in records if rec.isbn13 in isbn13_filter]
+            return records
         finally:
             conn.close()
 

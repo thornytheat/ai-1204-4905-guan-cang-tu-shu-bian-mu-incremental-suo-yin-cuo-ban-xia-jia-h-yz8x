@@ -26,6 +26,10 @@ class WithdrawalFenceService:
     def current_watermark_seq(self) -> int:
         return self._engine.current_watermark().watermark_seq
 
+    def watermark_ingested_by(self, as_of_iso: str) -> int:
+        """Highest withdrawal watermark ingested at or before the given UTC instant."""
+        return self._engine.watermark_ingested_by(as_of_iso)
+
     def current_isbn_version(self, isbn13: str) -> int:
         return self._engine.get_isbn_version(isbn13)
 
@@ -70,6 +74,17 @@ class WithdrawalFenceService:
 
     def list_orders(self, isbn13: str | None = None) -> list[WithdrawalFenceRecord]:
         return self._engine.list_all_fences(isbn13=isbn13)
+
+    def late_ingested_orders(
+        self,
+        watermark_cap: int,
+        isbn13_filter: set[str] | None = None,
+    ) -> list[WithdrawalFenceRecord]:
+        """Orders ingested strictly after watermark_cap (post-hoc / late supplementary withdrawals)."""
+        return self._engine.fences_ingested_after_watermark(
+            watermark_cap=watermark_cap,
+            isbn13_filter=isbn13_filter,
+        )
 
     def summarize_fences(self, as_of_iso: str) -> dict[str, Any]:
         wm = self.watermark_state()
