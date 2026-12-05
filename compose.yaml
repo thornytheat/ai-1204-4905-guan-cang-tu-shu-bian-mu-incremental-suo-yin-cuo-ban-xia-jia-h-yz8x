@@ -1,0 +1,27 @@
+services:
+  book-isbn-index:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: book-isbn-index-4905
+    ports:
+      - "${BOOK_INDEX_HOST_PORT:-18205}:8000"
+    environment:
+      PYTHONPATH: /app/src
+      BOOK_INDEX_DB_PATH: /app/data/book_isbn_index.sqlite3
+      BOOK_INDEX_MANIFEST_DIR: /app/data/manifests
+      BOOK_INDEX_POLICY_PATH: /app/configs/catalog_index_policy.json
+      BOOK_INDEX_HOST: 0.0.0.0
+      BOOK_INDEX_PORT: 8000
+    volumes:
+      - book_index_data:/app/data
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    restart: unless-stopped
+
+volumes:
+  book_index_data:

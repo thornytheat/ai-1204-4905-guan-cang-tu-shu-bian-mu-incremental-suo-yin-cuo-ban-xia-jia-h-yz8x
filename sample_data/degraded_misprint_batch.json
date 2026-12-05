@@ -1,0 +1,70 @@
+{
+  "batch_id": "marc-degraded-20260302",
+  "source_system": "CNMARC-DEGRADED-RECALL-TEST",
+  "generated_at": "2026-03-02T11:15:00Z",
+  "records": [
+    {
+      "control_number": "CNB-000901",
+      "operation": "UPSERT",
+      "fields": {
+        "020": "978-7-5080-8867-9",
+        "245": "📘ＡＩ检索与ﬁle索引①：Café\u0301全角混排特辑",
+        "100": "李明 / Jose\u0301 Garcı\u0301a",
+        "650": ["多语编目", "字符偏移", "稀疏主题"],
+        "264": "华夏出版社, 2026",
+        "901": "TP391/L518"
+      },
+      "subject_vector": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+      "circulation_weight": 1000000.0001,
+      "prior_exposure_rank": 25
+    },
+    {
+      "control_number": "CNB-000902",
+      "operation": "UPSERT",
+      "fields": {
+        "020": "0-8044-2957-X",
+        "245": "极端常量权重与高偏移馆藏样本：检索鲁棒性测试",
+        "100": "赵青 / Ada Lovelace",
+        "650": ["数值稳定", "方差归约", "倒排权重"],
+        "264": "馆藏编目测试社, 2026",
+        "901": "TP301/Z512"
+      },
+      "subject_vector": [0.0, 0.25, -0.5, 0.0, 0.0, 0.0, 0.0, 0.0],
+      "circulation_weight": 1000000.0002,
+      "prior_exposure_rank": 16
+    },
+    {
+      "control_number": "CNB-000903",
+      "operation": "UPSERT",
+      "fields": {
+        "020": "978-7-101-00304-8",
+        "245": "中国古籍版本目录学（缺页错版印次）",
+        "100": "黄永年",
+        "650": ["古籍版本", "错版召回", "目录学"],
+        "264": "中华书局, 2026",
+        "901": "G256/H874-ERR"
+      },
+      "subject_vector": [0.0, 0.0, 0.0, 0.0, 0.12, -0.24, 0.0, 0.36],
+      "circulation_weight": 1000000.0003,
+      "prior_exposure_rank": 30
+    }
+  ],
+  "stale_fence_attempt": {
+    "order_id": "WDF-STALE-099",
+    "isbn13": "9787101003048",
+    "reason_code": "MISPRINT_RECALL",
+    "effective_from": "2026-03-02T00:00:00Z",
+    "effective_until": "2026-06-01T00:00:00Z",
+    "expected_version": 0,
+    "operator": "late-worker-node-b"
+  },
+  "overlapping_fence_attempt": {
+    "order_id": "WDF-OVERLAP-100",
+    "isbn13": "9787101003048",
+    "reason_code": "COPYRIGHT_HOLD",
+    "effective_from": "2026-03-10T00:00:00Z",
+    "effective_until": "2026-05-01T00:00:00Z",
+    "expected_version": 1,
+    "operator": "rights-desk"
+  }
+}

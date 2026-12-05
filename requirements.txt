@@ -1,0 +1,3 @@
+# Python 3.11 standard library only (zero third-party runtime dependencies).
+# Verified against Python 3.11+ built-in modules: sqlite3, http.server, json,
+# dataclasses, hashlib, math, unicodedata, unittest, argparse, pathlib.

@@ -1,0 +1,97 @@
+{
+  "batch_id": "marc-baseline-2026Q1",
+  "source_system": "CNMARC-UNION-CATALOG",
+  "generated_at": "2026-01-15T08:00:00Z",
+  "records": [
+    {
+      "control_number": "CNB-000101",
+      "operation": "UPSERT",
+      "fields": {
+        "020": "978-7-111-54493-7",
+        "245": "深入理解计算机系统（原书第3版） : 底层架构与内存优化",
+        "100": "Randal E. Bryant / 龚奕利",
+        "650": ["计算机体系结构", "操作系统", "编译原理", "内存分层"],
+        "264": "机械工业出版社, 2024",
+        "901": "TP303/B915"
+      },
+      "subject_vector": [0.82, 0.14, 0.05, 0.76, 0.61, 0.0, 0.22, 0.48],
+      "circulation_weight": 124.5,
+      "prior_exposure_rank": 1
+    },
+    {
+      "control_number": "CNB-000102",
+      "operation": "UPSERT",
+      "fields": {
+        "020": "978-7-302-42328-7",
+        "245": "机器学习 : 统计推断与特征表示",
+        "100": "周志华",
+        "650": ["机器学习", "统计学习", "模式识别", "特征工程"],
+        "264": "清华大学出版社, 2024",
+        "901": "TP181/Z638"
+      },
+      "subject_vector": [0.18, 0.91, 0.64, 0.12, 0.0, 0.77, 0.55, 0.31],
+      "circulation_weight": 168.0,
+      "prior_exposure_rank": 2
+    },
+    {
+      "control_number": "CNB-000103",
+      "operation": "UPSERT",
+      "fields": {
+        "020": "978-0-521-86571-5",
+        "245": "Introduction to Information Retrieval : Inverted Indexes & Vector Space",
+        "100": "Christopher D. Manning / Prabhakar Raghavan",
+        "650": ["信息检索", "倒排索引", "BM25", "向量空间模型"],
+        "264": "Cambridge University Press, 2023",
+        "901": "TP391.3/M283"
+      },
+      "subject_vector": [0.24, 0.72, 0.95, 0.19, 0.11, 0.88, 0.79, 0.0],
+      "circulation_weight": 96.2,
+      "prior_exposure_rank": 5
+    },
+    {
+      "control_number": "CNB-000104",
+      "operation": "UPSERT",
+      "fields": {
+        "020": "978-0-262-03384-8",
+        "245": "Introduction to Algorithms (4th Edition) : Graph & Index Structures",
+        "100": "Thomas H. Cormen / Charles E. Leiserson",
+        "650": ["算法导论", "数据结构", "图算法", "红黑树"],
+        "264": "MIT Press, 2022",
+        "901": "TP301.6/C811"
+      },
+      "subject_vector": [0.71, 0.35, 0.42, 0.68, 0.54, 0.27, 0.0, 0.62],
+      "circulation_weight": 141.0,
+      "prior_exposure_rank": 3
+    },
+    {
+      "control_number": "CNB-000105",
+      "operation": "UPSERT",
+      "fields": {
+        "020": "978-7-115-42802-8",
+        "245": "自然语言处理综论 : 语料库切分与语义检索",
+        "100": "Daniel Jurafsky / 王伟",
+        "650": ["自然语言处理", "分词偏移", "语义检索", "语言模型"],
+        "264": "人民邮电出版社, 2025",
+        "901": "TP391/J954"
+      },
+      "subject_vector": [0.15, 0.84, 0.87, 0.09, 0.04, 0.92, 0.66, 0.18],
+      "circulation_weight": 88.4,
+      "prior_exposure_rank": 8
+    },
+    {
+      "control_number": "CNB-000106",
+      "operation": "UPSERT",
+      "fields": {
+        "020": "0-201-89683-4",
+        "245": "The Art of Computer Programming Vol.1 : Fundamental Algorithms",
+        "100": "Donald E. Knuth",
+        "650": ["基础算法", "信息结构", "组合数学", "排序检索"],
+        "264": "Addison-Wesley, 2021",
+        "901": "TP301/K744"
+      },
+      "subject_vector": [0.69, 0.28, 0.51, 0.74, 0.49, 0.33, 0.41, 0.58],
+      "circulation_weight": 74.6,
+      "prior_exposure_rank": 12
+    }
+  ]
+}

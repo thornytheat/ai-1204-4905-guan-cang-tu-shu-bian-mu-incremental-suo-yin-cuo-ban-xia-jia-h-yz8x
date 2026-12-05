@@ -1,0 +1,34 @@
+{
+  "orders": [
+    {
+      "order_id": "WDF-2026-001",
+      "isbn13": "9787101003048",
+      "reason_code": "MISPRINT_MISSING_SIGNATURES",
+      "effective_from": "2026-03-01T12:00:00Z",
+      "effective_until": "2026-04-01T00:00:00Z",
+      "expected_version": 0,
+      "operator": "catalog-qa-chief",
+      "notes": "印次缺页 33-48 页，暂停馆藏检索与借阅曝光"
+    },
+    {
+      "order_id": "WDF-2026-002",
+      "isbn13": "9787532776771",
+      "reason_code": "COPYRIGHT_TERRITORY_HOLD",
+      "effective_from": "2026-03-01T00:00:00Z",
+      "effective_until": null,
+      "expected_version": 0,
+      "operator": "legal-acquisition",
+      "notes": "数字版权续约审核期间全量下架隔离"
+    },
+    {
+      "order_id": "WDF-2026-003",
+      "isbn13": "9787101003048",
+      "reason_code": "MISPRINT_EXTENDED_AUDIT",
+      "effective_from": "2026-04-01T00:00:00Z",
+      "effective_until": "2026-05-01T00:00:00Z",
+      "expected_version": 1,
+      "operator": "catalog-qa-chief",
+      "notes": "与前一段半开区间边界相接的复检延期窗口"
+    }
+  ]
+}

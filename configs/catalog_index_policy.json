@@ -1,0 +1,45 @@
+{
+  "code_version": "book_isbn_index-0.1.0",
+  "tokenizer": {
+    "normalize_nfkc": true,
+    "enable_cjk_bigrams": true,
+    "min_latin_token_len": 2,
+    "convert_isbn10_to_13": true
+  },
+  "inverted_index": {
+    "bm25_k1": 1.5,
+    "bm25_b": 0.75,
+    "welford_eps": 1e-8,
+    "field_boosts": {
+      "title": 2.4,
+      "subtitle": 1.6,
+      "author": 1.8,
+      "subject": 1.5,
+      "imprint": 0.8
+    }
+  },
+  "subject_quant": {
+    "group_size": 4,
+    "asymmetric": true,
+    "min_scale_floor": 1e-7,
+    "qmin": -128,
+    "qmax": 127
+  },
+  "withdrawal_fence": {
+    "interval_semantics": "half_open",
+    "enforce_optimistic_lock": true,
+    "default_reason_code": "MISPRINT_RECALL"
+  },
+  "epoch_control": {
+    "max_retained_epochs": 16,
+    "strict_cache_invalidation": true
+  },
+  "search": {
+    "rrf_k": 60,
+    "lexical_weight": 1.0,
+    "vector_weight": 1.0,
+    "ips_gamma": 0.65,
+    "ips_min_propensity": 0.08,
+    "default_top_k": 10
+  }
+}
